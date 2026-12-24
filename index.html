@@ -38,6 +38,7 @@ header button{background:#14285c;color:#fff;width:100%;min-height:54px;font-size
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) header #add{background:#f6b92f;color:#14285c}}
 #state{padding:12px 16px;background:var(--red);color:var(--bg);text-align:center}
 #wa{display:flex;align-items:center;justify-content:center;min-height:54px;font-size:19px;font-weight:700;color:inherit;text-decoration:none;border:2px solid;border-radius:10px;margin-top:10px}
+header #addpay{background:var(--bg);color:var(--ink);margin-top:10px}
 </style>
 <style>
 #inv{display:flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:10px;background:var(--bg);color:inherit;font-weight:700;text-decoration:none}
@@ -58,6 +59,7 @@ header button{background:#14285c;color:#fff;width:100%;min-height:54px;font-size
 <p class="num" id="total">₹0</p>
 <p id="sub">Loading…</p>
 <button id="add" type="button">Add expense</button>
+<button id="addpay" type="button">Friend gave money</button>
 <a id="wa" href="https://wa.me/" target="_blank" rel="noopener">Share on WhatsApp</a>
 </header>
 
@@ -100,6 +102,11 @@ input,select{width:100%;min-height:46px;font-size:17px;padding:8px 12px;border:1
 .ents button{display:flex;gap:12px;justify-content:space-between;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:13px 0;font-weight:400}
 .ents strong{display:block;overflow-wrap:anywhere}.ents .num{font-size:20px;white-space:nowrap}
 </style>
+<section class="band" id="payband" hidden style="padding-bottom:0">
+<h2>Money given between friends</h2>
+<p class="soft">Moves spending from one person to another. The trip total stays the same.</p>
+<ul id="pays" class="ents"></ul>
+</section>
 <section class="band">
 <h2>All entries</h2>
 <div class="filters">
@@ -130,6 +137,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:500;padding:0;margin-bot
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips label{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;background:var(--tile);border-radius:10px}
 .chips input{width:20px;height:20px;min-height:0;accent-color:var(--blue)}
+#rcpt{color:var(--blue);font-weight:700;padding:10px 0}
 .err{color:var(--red);font-weight:500}
 #toast{position:fixed;font-size:17px;left:16px;right:16px;bottom:20px;max-width:520px;margin:auto;background:#14285c;color:#fff;border:1px solid #fff5;border-radius:12px;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:5}
 #toast button{background:#f6b92f;color:#14285c}
@@ -140,8 +148,10 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:500;padding:0;margin-bot
 <h2 id="dt" style="margin:0">Add expense</h2>
 <label>Amount (₹)<input id="amt" inputmode="decimal" autocomplete="off" placeholder="0"></label>
 <label>Description<input id="desc" maxlength="120" autocomplete="off" placeholder="Dinner at the beach shack"></label>
-<div class="two" id="catrow"><label>Category<select id="cat"></select></label><label>Date<input id="date" type="date"></label></div>
-<fieldset><legend>Who paid?</legend><div class="chips" id="split"></div></fieldset>
+<div class="two" id="catrow"><label id="catl">Category<select id="cat"></select></label><label>Date<input id="date" type="date"></label></div>
+<fieldset><legend id="wl">Who paid?</legend><div class="chips" id="split"></div></fieldset>
+<fieldset id="tof"><legend>Who received it?</legend><div class="chips" id="to"></div></fieldset>
+<a id="rcpt" href="https://wa.me/" target="_blank" rel="noopener">Send receipt on WhatsApp</a>
 <p class="err" id="ferr" role="alert"></p>
 <div class="row"><button class="main" id="save" style="flex:1">Save</button><button type="button" id="cancel">Cancel</button><button type="button" id="del" class="neg">Delete</button></div>
 </form>
@@ -156,7 +166,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:500;padding:0;margin-bot
 <dialog id="vdlg" aria-labelledby="vn">
 <div class="row"><h2 id="vn" style="margin:0"></h2><button type="button" id="vclose">Close</button></div>
 <p class="num" id="vt" style="font-size:44px;font-weight:700;margin-top:10px"></p><p class="soft" id="vs"></p>
-<h3>By category</h3><div id="vc"></div><h3>Entries</h3><ul id="ve" class="ents"></ul>
+<div id="vm"></div><h3>By category</h3><div id="vc"></div><h3>Bills paid</h3><ul id="ve" class="ents"></ul>
 </dialog>
 <dialog id="cdlg" aria-labelledby="ct">
 <h2 id="ct">Close the trip?</h2>
@@ -207,8 +217,8 @@ if(trip){
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const CATS=['Tickets','Food','Drinks','Stay','Cab and fuel','Activities','Shopping','Miscellaneous'];
-let db=null,ppl=[],ex=[],gotP=false,gotE=false,gotT=false,closed=false,who=null,cur=null,busy=false;
-const rs=p=>'₹'+(p/100).toLocaleString('en-IN',{minimumFractionDigits:p%100?2:0,maximumFractionDigits:2});
+let db=null,ppl=[],ex=[],pay=[],mode="expense",gotP=false,gotE=false,gotT=false,closed=false,who=null,cur=null,busy=false;
+const rs=p=>(p<0?'-':'')+'₹'+(Math.abs(p)/100).toLocaleString('en-IN',{minimumFractionDigits:p%100?2:0,maximumFractionDigits:2});
 const name=id=>ppl.find(p=>p.id===id)?.name||'Removed person';
 const today=()=>{const d=new Date();return[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -218,8 +228,9 @@ const opts=(a,v)=>a.map(([k,t])=>`<option value="${esc(k)}"${k===v?' selected':'
 const spent=()=>ex.reduce((a,e)=>a+e.amount,0);
 function balances(){
  const m={},t=spent(),n=ppl.length||1,b=Math.floor(t/n);
- ppl.forEach((p,i)=>{const paid=ex.reduce((a,e)=>a+(e.payer===p.id?e.amount:0),0),share=b+(i<t-b*n?1:0);m[p.id]={paid,share,bal:paid-share}});
+ ppl.forEach((p,i)=>{const paid=ex.reduce((a,e)=>a+(e.payer===p.id?e.amount:0),0),share=b+(i<t-b*n?1:0),sum=k=>pay.reduce((a,e)=>a+(e[k]===p.id?e.amount:0),0),gave=sum('payer'),got=sum('to'),net=paid+gave-got;m[p.id]={paid,gave,got,net,share,bal:net-share}});
  return m}
+const parts=b=>b.gave||b.got?`Bills ${rs(b.paid)}${b.gave?', gave '+rs(b.gave):''}${b.got?', received '+rs(b.got):''}`:'';
 function transfers(m){
  const o=[],c=[],d=[];for(const id in m){if(m[id].bal>0)c.push([id,m[id].bal]);if(m[id].bal<0)d.push([id,-m[id].bal])}
  c.sort((a,b)=>b[1]-a[1]);d.sort((a,b)=>b[1]-a[1]);
@@ -234,8 +245,13 @@ const order=a=>a.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.created-a
 function entries(el,a,none){
  el.innerHTML=a.map(e=>`<li><button type="button" data-id="${esc(e.id)}"><span><strong>${esc(e.desc)}</strong><span class="soft">${esc(e.cat)}. ${esc(name(e.payer))} paid${e.date?'. '+esc(dateText(e.date)):''}</span></span><span class="num">${rs(e.amount)}</span></button></li>`).join('')||`<li class="soft">${none}</li>`;
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>open(ex.find(e=>e.id===b.dataset.id)))}
-function person(){const a=ex.filter(e=>e.payer===who);$('vn').textContent=name(who);$('vt').textContent=rs(a.reduce((t,e)=>t+e.amount,0));
- $('vs').textContent=`spent for the trip, ${a.length} ${a.length===1?'entry':'entries'}`;$('vc').innerHTML=cats(a)||'<p class="soft">Nothing spent yet.</p>';entries($('ve'),order(a),'No entries yet.')}
+function payList(el,a){
+ el.innerHTML=a.map(e=>`<li><button type="button" data-id="${esc(e.id)}"><span><strong>${esc(name(e.payer))} gave ${esc(name(e.to))}</strong><span class="soft">${esc(e.desc)}${e.date?'. '+esc(dateText(e.date)):''}</span></span><span class="num">${rs(e.amount)}</span></button></li>`).join('');
+ el.querySelectorAll('button').forEach(b=>b.onclick=()=>open(pay.find(e=>e.id===b.dataset.id)))}
+function person(){const b=balances()[who];if(!b)return $('vdlg').close();const mine=pay.filter(e=>e.payer===who||e.to===who);
+ $('vm').innerHTML=mine.length?`<p style="margin-top:8px">${esc(parts(b))}</p><h3>Money given and received</h3><ul class="ents"></ul>`:'';if(mine.length)payList($('vm').lastElementChild,order(mine));
+const a=ex.filter(e=>e.payer===who);$('vn').textContent=name(who);$('vt').textContent=rs(b.net);
+ $('vs').textContent=`spent for the trip, ${a.length} ${a.length===1?'bill':'bills'} paid`;$('vc').innerHTML=cats(a)||'<p class="soft">Nothing spent yet.</p>';entries($('ve'),order(a),'No entries yet.')}
 function draw(){
  if(!gotP||!gotE||!gotT)return;
  const m=balances(),t=transfers(m),n=ex.length;
@@ -244,11 +260,12 @@ function draw(){
  $('eh').textContent=closed?'Trip closed':'Trip over?';$('et').textContent=closed?'To add or change an expense, reopen the trip.':"When all expenses are in, close the trip to see each person's share and who pays whom.";
  $('close').textContent=closed?'Reopen trip':'Close trip';
  $('eq').textContent=eqText();
- $('stand').innerHTML=ppl.map(p=>{const b=m[p.id];return`<li><span><strong>${esc(p.name)}</strong><br><span class="soft">Spent ${rs(b.paid)}</span></span><b class="num ${b.bal<0?'neg':b.bal>0?'pos':''}">${b.bal<0?'Pays '+rs(-b.bal):b.bal>0?'Gets '+rs(b.bal):'Settled'}</b></li>`}).join('');
+ $('stand').innerHTML=ppl.map(p=>{const b=m[p.id];return`<li><span><strong>${esc(p.name)}</strong><br><span class="soft">Spent ${rs(b.net)}</span></span><b class="num ${b.bal<0?'neg':b.bal>0?'pos':''}">${b.bal<0?'Pays '+rs(-b.bal):b.bal>0?'Gets '+rs(b.bal):'Settled'}</b></li>`}).join('');
  $('settle').innerHTML=t.map(([a,b,v])=>`<li><span>${esc(name(a))} pays ${esc(name(b))}</span><b class="num">${rs(v)}</b></li>`).join('')||'<li>Nothing to settle.</li>';
- $('people').innerHTML=ppl.map(p=>`<li><button type="button" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><p class="num">${rs(m[p.id].paid)}</p></button></li>`).join('');
+ $('people').innerHTML=ppl.map(p=>`<li><button type="button" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><p class="num">${rs(m[p.id].net)}</p>${parts(m[p.id])?`<p class="soft">${parts(m[p.id])}</p>`:''}</button></li>`).join('');
  $('people').querySelectorAll('button').forEach(b=>b.onclick=()=>{who=b.dataset.id;person();$('vdlg').showModal()});
  if($('vdlg').open)person();
+ $('payband').hidden=!pay.length;payList($('pays'),order([...pay]));
  $('cband').hidden=!n;$('cats').innerHTML=cats(ex);
  const keep=$('fp').value;$('fp').innerHTML=opts([['','Paid by anyone'],...ppl.map(p=>[p.id,p.name])],keep);list()}
 function list(){
@@ -256,37 +273,44 @@ function list(){
  entries($('list'),order(ex.filter(e=>(!q||e.desc.toLowerCase().includes(q))&&(!c||e.cat===c)&&(!p||e.payer===p))),ex.length?'No entries match.':'No expenses yet. Tap Add expense.')}
 
 const paise=()=>{const s=$('amt').value.replace(/[,\s₹]/g,'');return/^\d+(\.\d{1,2})?$/.test(s)?Math.round(+s*100):0};
-const picked=()=>$('split').querySelector('input:checked')?.value||'';
-function open(e,fresh){
+const picked=(i='split')=>$(i).querySelector('input:checked')?.value||'';
+function open(e,fresh,m){
  if(!db)return say('Not connected yet. Check your internet.');
- if(closed)return say('The trip is closed. Reopen it to make changes.');
+ mode=e?.kind||m||'expense';const st=mode==='settle';
+ if(closed&&!st)return say('The trip is closed. Reopen it to make changes.');
  if(!ppl.length)return people();
  cur=e&&!fresh?e:null;
- $('dt').textContent=cur?'Edit expense':'Add expense';
+ $('dt').textContent=st?(cur?'Edit money given':'Friend gave money'):cur?'Edit expense':'Add expense';
+ $('catl').hidden=st;$('tof').hidden=!st;$('wl').textContent=st?'Who gave the money?':'Who paid?';$('desc').placeholder=st?'Cash or UPI':'Dinner at the beach shack';
+ $('rcpt').hidden=!(st&&cur);if(st&&cur)$('rcpt').href='https://wa.me/?text='+encodeURIComponent(receipt(cur));
  $('amt').value=e?.amount?e.amount/100:'';$('desc').value=e?.desc||'';
  $('cat').innerHTML=opts([...new Set([...CATS,...(e?.cat?[e.cat]:[])])].map(c=>[c,c]),e?.cat||'Food');
  $('date').value=e?e.date||'':today();
- $('split').innerHTML=ppl.map(p=>`<label><input type="radio" name="sp" value="${esc(p.id)}"${e?.payer===p.id?' checked':''}>${esc(p.name)}</label>`).join('');
+ const radios=(n,v)=>ppl.map(p=>`<label><input type="radio" name="${n}" value="${esc(p.id)}"${v===p.id?' checked':''}>${esc(p.name)}</label>`).join('');
+ $('split').innerHTML=radios('sp',e?.payer);$('to').innerHTML=radios('st',e?.to);
  $('del').hidden=!cur;$('ferr').textContent='';if(!$('dlg').open)$('dlg').showModal();if(!e)$('amt').focus()}
 async function write(fn,errEl){if(busy)return false;busy=true;try{await fn();return true}catch(x){const t='Not saved. '+(/permission|denied|forbidden/i.test(x?.code+' '+x?.message)?'Check the Firebase rules.':'Check your internet and try again.');errEl?errEl.textContent=t:say(t);return false}finally{busy=false}}
 const strip=({id,...d})=>d;
 $('form').onsubmit=async v=>{v.preventDefault();
  const a=paise(),payer=picked(),er=$('ferr');
  if(!a)return er.textContent='Enter an amount, such as 450 or 450.50.';
- if(!payer)return er.textContent='Choose who paid.';
- er.textContent='';const cat=$('cat').value;
- const d={kind:'expense',amount:a,desc:$('desc').value.trim()||cat,cat,payer,date:$('date').value,created:cur?.created||Date.now()};
+ if(!payer)return er.textContent=mode==='settle'?'Choose who gave the money.':'Choose who paid.';
+ const st=mode==='settle',to=picked('to');
+ if(st&&!to)return er.textContent='Choose who received it.';
+ if(st&&to===payer)return er.textContent='Choose two different people.';
+ er.textContent='';const cat=st?'Payments':$('cat').value;
+ const d={kind:mode,amount:a,desc:$('desc').value.trim()||(st?'Cash':cat),cat,payer,...(st?{to}:{}),date:$('date').value,created:cur?.created||Date.now()};
  $('save').disabled=true;const id=cur?.id||newId(),ok=await write(()=>db.doc('expenses/'+id).set(d),er);$('save').disabled=false;
  if(ok){$('dlg').close();say('Saved')}};
 $('del').onclick=async()=>{const e=cur;if(await write(()=>db.doc('expenses/'+e.id).delete(),$('ferr'))){$('dlg').close();say('Deleted '+e.desc,()=>write(()=>db.doc('expenses/'+e.id).set(strip(e))))}};
-$('cancel').onclick=()=>$('dlg').close();$('add').onclick=()=>open();
+$('cancel').onclick=()=>$('dlg').close();$('add').onclick=()=>open();$('addpay').onclick=()=>open(null,false,'settle');
 $('q').oninput=$('fc').onchange=$('fp').onchange=list;
 let tt;function say(t,undo){const b=$('toast');($('vdlg').open?$('vdlg'):document.body).append(b);b.hidden=false;b.firstElementChild.textContent=t;b.lastElementChild.hidden=!undo;b.lastElementChild.onclick=()=>{b.hidden=true;undo()};clearTimeout(tt);tt=setTimeout(()=>b.hidden=true,undo?8000:3500)}
 
 function people(){if(!db)return say('Not connected yet. Check your internet.');prows();$('perr').textContent='';if(!$('pdlg').open)$('pdlg').showModal()}
 function prows(){$('prows').innerHTML=ppl.map(p=>`<div class="prow"><input id="p-${esc(p.id)}" value="${esc(p.name)}" maxlength="30" aria-label="Name"><button type="button" data-id="${esc(p.id)}">Remove</button></div>`).join('');
  $('prows').querySelectorAll('input').forEach((i,k)=>{const p=ppl[k];i.onchange=()=>{const n=i.value.trim();if(!n)return i.value=p.name;write(()=>db.doc('members/'+p.id).set({name:n,order:p.order}),$('perr'))}});
- $('prows').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if(ex.some(e=>e.payer===id))return $('perr').textContent=name(id)+' paid for some entries. Change or delete those first.';if(await write(()=>db.doc('members/'+id).delete(),$('perr'))){b.parentElement.remove()}})}
+ $('prows').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if([...ex,...pay].some(e=>e.payer===id||e.to===id))return $('perr').textContent=name(id)+' is used in some entries. Change or delete those first.';if(await write(()=>db.doc('members/'+id).delete(),$('perr'))){b.parentElement.remove()}})}
 $('pform').onsubmit=async v=>{v.preventDefault();const n=$('pnew').value.trim();if(!n)return;if(await write(()=>db.doc('members/'+newId()).set({name:n,order:Date.now()}),$('perr'))){$('pnew').value='';$('perr').textContent=''}};
 $('editp').onclick=()=>closed?say('The trip is closed. Reopen it to make changes.'):people();$('pclose').onclick=()=>$('pdlg').close();
 const setClosed=(v,er)=>write(()=>db.doc('trip/state').set({closed:v,at:Date.now()}),er);
@@ -296,10 +320,12 @@ $('close').onclick=async()=>{if(!db)return say('Not connected yet. Check your in
  if(!ex.length)return say('Add an expense first.');$('cq').textContent=eqText();$('cerr').textContent='';$('cdlg').showModal()};
 $('cyes').onclick=async()=>{if(await setClosed(true,$('cerr'))){$('cdlg').close();scrollTo(0,0)}};
 const flat=t=>String(t).replace(/[*_~`\n]/g,' ').trim();
+const receipt=e=>`*Goa trip receipt*\n${flat(name(e.payer))} gave ${flat(name(e.to))} *${rs(e.amount)}*\n${flat(e.desc)}${e.date?', '+dateText(e.date):''}`;
 function summary(){const m=balances(),t=transfers(m),L=['*Goa trip expenses*',`Total: *${rs(spent())}*`,''];
- for(const p of ppl){const a=order(ex.filter(e=>e.payer===p.id)).reverse();L.push(`*${flat(p.name)} spent ${rs(m[p.id].paid)}*`);
+ for(const p of ppl){const a=order(ex.filter(e=>e.payer===p.id)).reverse();L.push(`*${flat(p.name)} spent ${rs(m[p.id].net)}*`);if(parts(m[p.id]))L.push(parts(m[p.id]));
   a.forEach(e=>L.push(`- ${flat(e.desc)}${flat(e.desc)===flat(e.cat)?'':` (${flat(e.cat)})`}: ${rs(e.amount)}`));L.push('')}
  const c={};ex.forEach(e=>c[e.cat]=(c[e.cat]||0)+e.amount);
+ if(pay.length)L.push('*Money given*',...order([...pay]).reverse().map(e=>`${flat(name(e.payer))} gave ${flat(name(e.to))}: ${rs(e.amount)}`),'');
  L.push('*By category*',...Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${flat(k)}: ${rs(v)}`));
  if(closed)L.push('','*Final settlement*',eqText(),...ppl.map(p=>{const b=m[p.id].bal;return`${flat(p.name)}: ${b<0?'pays '+rs(-b):b>0?'gets '+rs(b):'settled'}`}),'',...(t.length?t.map(([a,b,v])=>`${flat(name(a))} pays ${flat(name(b))} *${rs(v)}*`):['Nothing to settle.']));
  return L.join('\n')}
@@ -323,7 +349,7 @@ const bad=t=>{$('state').textContent=t;$('state').hidden=false;if(!gotE)$('sub')
  const fail=()=>{clearTimeout(tm);bad('Could not load the expenses. Check your internet and reopen the page.')};
  db.collection('members').onSnapshot(s=>{const n=ppl.length;ppl=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.order-b.order);gotP=true;ok();if($('pdlg').open&&ppl.length!==n)prows()},fail);
  db.collection('trip').onSnapshot(s=>{closed=!!s.docs.find(d=>d.id==='state')?.data().closed;gotT=true;ok()},fail);
- db.collection('expenses').onSnapshot(s=>{ex=s.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.amount>0&&e.kind!=='settle');gotE=true;ok()},fail);
+ db.collection('expenses').onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.amount>0);ex=all.filter(e=>e.kind!=='settle');pay=all.filter(e=>e.kind==='settle'&&e.to);gotE=true;ok()},fail);
 })();
 }
 </script>
