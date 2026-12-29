@@ -66,12 +66,13 @@ header #addpay{background:var(--bg);color:var(--ink);margin-top:10px}
 <style>
 #sband .eq{font-size:25px;margin-bottom:14px}
 #sband li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}
-#sband li b.num{font-size:21px;white-space:nowrap;text-align:right}
+#sband li b.num{flex:none;font-size:21px;white-space:nowrap;text-align:right}
 #sband h3{font-size:19px;margin:24px 0 4px}
 </style>
 <section class="band" id="sband" hidden>
 <h2>Final settlement</h2>
 <p class="num eq" id="eq"></p>
+<p id="cov" style="margin-bottom:10px"></p>
 <ul id="stand"></ul>
 <h3>Who pays whom</h3>
 <ul id="settle"></ul>
@@ -226,9 +227,17 @@ const opts=(a,v)=>a.map(([k,t])=>`<option value="${esc(k)}"${k===v?' selected':'
 
 /* Money is held in paise. The whole trip total is divided equally; leftover paise go to the first people. */
 const spent=()=>ex.reduce((a,e)=>a+e.amount,0);
+/* Someone's share can be paid by others, split equally between them. Used until it is changed under Edit people. */
+const COVER={nasar:['fasal','kabeer']};
+let cover=COVER;
+const payersOf=id=>(cover[id]||[]).filter(x=>x!==id&&ppl.some(p=>p.id===x)&&!(cover[x]||[]).length);
+const and=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
 function balances(){
  const m={},t=spent(),n=ppl.length||1,b=Math.floor(t/n);
  ppl.forEach((p,i)=>{const paid=ex.reduce((a,e)=>a+(e.payer===p.id?e.amount:0),0),share=b+(i<t-b*n?1:0),sum=k=>pay.reduce((a,e)=>a+(e[k]===p.id?e.amount:0),0),gave=sum('payer'),got=sum('to'),net=paid+gave-got;m[p.id]={paid,gave,got,net,share,bal:net-share}});
+ const own={};ppl.forEach(p=>own[p.id]=m[p.id].share);
+ ppl.forEach(p=>{const c=payersOf(p.id);if(!c.length)return;const v=own[p.id],q=Math.floor(v/c.length);m[p.id].share-=v;c.forEach((x,i)=>m[x].share+=q+(i<v-q*c.length?1:0))});
+ ppl.forEach(p=>m[p.id].bal=m[p.id].net-m[p.id].share);
  return m}
 const parts=b=>b.gave||b.got?`Bills ${rs(b.paid)}${b.gave?', gave '+rs(b.gave):''}${b.got?', received '+rs(b.got):''}`:'';
 function transfers(m){
@@ -239,6 +248,7 @@ function transfers(m){
 const dateText=d=>{if(!d)return'';const[y,m,a]=d.split('-').map(Number);return new Date(y,m-1,a).toLocaleDateString('en-IN',{day:'numeric',month:'short'})};
 
 const eqText=()=>`${rs(spent())} ÷ ${ppl.length} = ${rs(Math.round(spent()/(ppl.length||1)))} each`;
+const coverLines=()=>ppl.filter(p=>payersOf(p.id).length).map(p=>{const c=payersOf(p.id),v=spent()/ppl.length;return`${p.name}'s share ${rs(Math.round(v))} is paid by ${and(c.map(name))}${c.length>1?`, ${rs(Math.round(v/c.length))} each`:''}`});
 function cats(a){const c={};a.forEach(e=>c[e.cat]=(c[e.cat]||0)+e.amount);const o=Object.entries(c).sort((x,y)=>y[1]-x[1]);
  return o.map(([k,v])=>`<div class="cat"><span>${esc(k)}</span><span class="bar"><i style="width:${v/o[0][1]*100}%"></i></span><b>${rs(v)}</b></div>`).join('')}
 const order=a=>a.sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.created-a.created);
@@ -259,8 +269,8 @@ function draw(){
  $('wa').href='https://wa.me/?text='+encodeURIComponent(summary());$('add').hidden=closed;$('sband').hidden=!closed;
  $('eh').textContent=closed?'Trip closed':'Trip over?';$('et').textContent=closed?'To add or change an expense, reopen the trip.':"When all expenses are in, close the trip to see each person's share and who pays whom.";
  $('close').textContent=closed?'Reopen trip':'Close trip';
- $('eq').textContent=eqText();
- $('stand').innerHTML=ppl.map(p=>{const b=m[p.id];return`<li><span><strong>${esc(p.name)}</strong><br><span class="soft">Spent ${rs(b.net)}</span></span><b class="num ${b.bal<0?'neg':b.bal>0?'pos':''}">${b.bal<0?'Pays '+rs(-b.bal):b.bal>0?'Gets '+rs(b.bal):'Settled'}</b></li>`}).join('');
+ $('eq').textContent=eqText();$('cov').textContent=coverLines().join('. ');$('cov').hidden=!coverLines().length;
+ $('stand').innerHTML=ppl.map(p=>{const b=m[p.id];return`<li><span><strong>${esc(p.name)}</strong><br><span class="soft">Spent ${rs(b.net)}<br>Share ${rs(b.share)}</span></span><b class="num ${b.bal<0?'neg':b.bal>0?'pos':''}">${b.bal<0?'Pays '+rs(-b.bal):b.bal>0?'Gets '+rs(b.bal):'Settled'}</b></li>`}).join('');
  $('settle').innerHTML=t.map(([a,b,v])=>`<li><span>${esc(name(a))} pays ${esc(name(b))}</span><b class="num">${rs(v)}</b></li>`).join('')||'<li>Nothing to settle.</li>';
  $('people').innerHTML=ppl.map(p=>`<li><button type="button" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><p class="num">${rs(m[p.id].net)}</p>${parts(m[p.id])?`<p class="soft">${parts(m[p.id])}</p>`:''}</button></li>`).join('');
  $('people').querySelectorAll('button').forEach(b=>b.onclick=()=>{who=b.dataset.id;person();$('vdlg').showModal()});
@@ -308,16 +318,19 @@ $('q').oninput=$('fc').onchange=$('fp').onchange=list;
 let tt;function say(t,undo){const b=$('toast');($('vdlg').open?$('vdlg'):document.body).append(b);b.hidden=false;b.firstElementChild.textContent=t;b.lastElementChild.hidden=!undo;b.lastElementChild.onclick=()=>{b.hidden=true;undo()};clearTimeout(tt);tt=setTimeout(()=>b.hidden=true,undo?8000:3500)}
 
 function people(){if(!db)return say('Not connected yet. Check your internet.');prows();$('perr').textContent='';if(!$('pdlg').open)$('pdlg').showModal()}
-function prows(){$('prows').innerHTML=ppl.map(p=>`<div class="prow"><input id="p-${esc(p.id)}" value="${esc(p.name)}" maxlength="30" aria-label="Name"><button type="button" data-id="${esc(p.id)}">Remove</button></div>`).join('');
- $('prows').querySelectorAll('input').forEach((i,k)=>{const p=ppl[k];i.onchange=()=>{const n=i.value.trim();if(!n)return i.value=p.name;write(()=>db.doc('members/'+p.id).set({name:n,order:p.order}),$('perr'))}});
- $('prows').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if([...ex,...pay].some(e=>e.payer===id||e.to===id))return $('perr').textContent=name(id)+' is used in some entries. Change or delete those first.';if(await write(()=>db.doc('members/'+id).delete(),$('perr'))){b.parentElement.remove()}})}
+function prows(){$('prows').innerHTML=ppl.map(p=>`<div class="prow"><input id="p-${esc(p.id)}" value="${esc(p.name)}" maxlength="30" aria-label="Name"><button type="button" data-id="${esc(p.id)}">Remove</button></div><fieldset style="margin-bottom:22px"><legend class="soft">${esc(p.name)}'s share is paid by (none ticked: ${esc(p.name)})</legend><div class="chips">${ppl.filter(x=>x.id!==p.id).map(x=>`<label><input type="checkbox" data-c="${esc(p.id)}" value="${esc(x.id)}"${(cover[p.id]||[]).includes(x.id)?' checked':''}>${esc(x.name)}</label>`).join('')}</div></fieldset>`).join('');
+ $('prows').querySelectorAll('[data-c]').forEach(i=>i.onchange=async()=>{const id=i.dataset.c,v=[...$('prows').querySelectorAll('[data-c]')].filter(x=>x.dataset.c===id&&x.checked).map(x=>x.value);
+  if(v.some(x=>(cover[x]||[]).length)||v.length&&Object.entries(cover).some(([k,a])=>k!==id&&a.includes(id))){i.checked=!i.checked;return $('perr').textContent='Someone whose share is paid by others cannot pay for another person.'}
+  const n={...cover,[id]:v};if(await write(()=>db.doc('trip/cover').set({map:JSON.stringify(n)}),$('perr'))){$('perr').textContent='';cover=n;draw()}else i.checked=!i.checked});
+ $('prows').querySelectorAll('.prow input').forEach((i,k)=>{const p=ppl[k];i.onchange=()=>{const n=i.value.trim();if(!n)return i.value=p.name;write(()=>db.doc('members/'+p.id).set({name:n,order:p.order}),$('perr'))}});
+ $('prows').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if([...ex,...pay].some(e=>e.payer===id||e.to===id))return $('perr').textContent=name(id)+' is used in some entries. Change or delete those first.';if(await write(()=>db.doc('members/'+id).delete(),$('perr'))){b.parentElement.nextElementSibling.remove();b.parentElement.remove()}})}
 $('pform').onsubmit=async v=>{v.preventDefault();const n=$('pnew').value.trim();if(!n)return;if(await write(()=>db.doc('members/'+newId()).set({name:n,order:Date.now()}),$('perr'))){$('pnew').value='';$('perr').textContent=''}};
 $('editp').onclick=()=>closed?say('The trip is closed. Reopen it to make changes.'):people();$('pclose').onclick=()=>$('pdlg').close();
 const setClosed=(v,er)=>write(()=>db.doc('trip/state').set({closed:v,at:Date.now()}),er);
 $('vclose').onclick=()=>$('vdlg').close();$('cno').onclick=()=>$('cdlg').close();
 $('close').onclick=async()=>{if(!db)return say('Not connected yet. Check your internet.');
  if(closed){if(await setClosed(false))say('Trip reopened');return}
- if(!ex.length)return say('Add an expense first.');$('cq').textContent=eqText();$('cerr').textContent='';$('cdlg').showModal()};
+ if(!ex.length)return say('Add an expense first.');$('cq').textContent=[eqText(),...coverLines()].join('. ')+'.';$('cerr').textContent='';$('cdlg').showModal()};
 $('cyes').onclick=async()=>{if(await setClosed(true,$('cerr'))){$('cdlg').close();scrollTo(0,0)}};
 const flat=t=>String(t).replace(/[*_~`\n]/g,' ').trim();
 const receipt=e=>`*Goa trip receipt*\n${flat(name(e.payer))} gave ${flat(name(e.to))} *${rs(e.amount)}*\n${flat(e.desc)}${e.date?', '+dateText(e.date):''}`;
@@ -327,7 +340,7 @@ function summary(){const m=balances(),t=transfers(m),L=['*Goa trip expenses*',`T
  const c={};ex.forEach(e=>c[e.cat]=(c[e.cat]||0)+e.amount);
  if(pay.length)L.push('*Money given*',...order([...pay]).reverse().map(e=>`${flat(name(e.payer))} gave ${flat(name(e.to))}: ${rs(e.amount)}`),'');
  L.push('*By category*',...Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${flat(k)}: ${rs(v)}`));
- if(closed)L.push('','*Final settlement*',eqText(),...ppl.map(p=>{const b=m[p.id].bal;return`${flat(p.name)}: ${b<0?'pays '+rs(-b):b>0?'gets '+rs(b):'settled'}`}),'',...(t.length?t.map(([a,b,v])=>`${flat(name(a))} pays ${flat(name(b))} *${rs(v)}*`):['Nothing to settle.']));
+ if(closed)L.push('','*Final settlement*',eqText(),...coverLines().map(flat),'',...ppl.map(p=>{const b=m[p.id].bal;return`${flat(p.name)}: spent ${rs(m[p.id].net)}, share ${rs(m[p.id].share)}, ${b<0?'pays '+rs(-b):b>0?'gets '+rs(b):'settled'}`}),'',...(t.length?t.map(([a,b,v])=>`${flat(name(a))} pays ${flat(name(b))} *${rs(v)}*`):['Nothing to settle.']));
  return L.join('\n')}
 $('copy').onclick=async()=>{if(!gotP||!gotE||!gotT)return say('Expenses are still loading.');
  try{await navigator.clipboard.writeText(summary());say('Copied. Paste it in WhatsApp.')}catch{say('Copying was blocked on this device.')}};
@@ -348,7 +361,7 @@ const bad=t=>{$('state').textContent=t;$('state').hidden=false;if(!gotE)$('sub')
  if(!db){clearTimeout(tm);return}
  const fail=()=>{clearTimeout(tm);bad('Could not load the expenses. Check your internet and reopen the page.')};
  db.collection('members').onSnapshot(s=>{const n=ppl.length;ppl=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.order-b.order);gotP=true;ok();if($('pdlg').open&&ppl.length!==n)prows()},fail);
- db.collection('trip').onSnapshot(s=>{closed=!!s.docs.find(d=>d.id==='state')?.data().closed;gotT=true;ok()},fail);
+ db.collection('trip').onSnapshot(s=>{closed=!!s.docs.find(d=>d.id==='state')?.data().closed;const cv=s.docs.find(d=>d.id==='cover');try{cover=cv?JSON.parse(cv.data().map):COVER}catch{cover=COVER}gotT=true;ok()},fail);
  db.collection('expenses').onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.amount>0);ex=all.filter(e=>e.kind!=='settle');pay=all.filter(e=>e.kind==='settle'&&e.to);gotE=true;ok()},fail);
 })();
 }
